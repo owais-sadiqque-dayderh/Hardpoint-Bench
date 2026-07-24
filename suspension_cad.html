@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hardpoint Bench — Double Wishbone Front Corner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{
+  --ink:#0F1214; --panel:#161A1D; --panel2:#1C2126; --rule:#2A3238; --rule2:#3A444C;
+  --text:#DCE3E7; --dim:#7C888F; --dim2:#5A656C;
+  --chassis:#7E8B94; --lca:#E9B23C; --uca:#45B3A3; --upright:#E2664F; --rack:#9C8BD6;
+  --damper:#B8CE3F; --sel:#FFFFFF; --bad:#FF5C5C;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:"Helvetica Neue",Inter,system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--ink);color:var(--text);font-family:var(--sans);font-size:12px;overflow:hidden}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+.lbl{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+#app{display:grid;grid-template-columns:264px 1fr 300px;grid-template-rows:38px 1fr 74px;height:100vh}
+
+/* ---- header ---- */
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 12px;
+  background:var(--panel);border-bottom:1px solid var(--rule)}
+header h1{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+header h1 span{color:var(--lca)}
+.hgroup{display:flex;gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.hgroup button{background:var(--panel2);border:0;padding:4px 9px;cursor:pointer;color:var(--dim);
+  font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.hgroup button:hover{color:var(--text)}
+.hgroup button.on{background:var(--text);color:var(--ink);font-weight:600}
+.spacer{flex:1}
+#status{font-family:var(--mono);font-size:10px;color:var(--damper);white-space:nowrap}
+#status.err{color:var(--bad)}
+
+/* ---- panels ---- */
+aside{background:var(--panel);overflow-y:auto;overflow-x:hidden}
+#left{border-right:1px solid var(--rule)}
+#right{border-left:1px solid var(--rule)}
+.sec{border-bottom:1px solid var(--rule)}
+.sechead{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;
+  background:var(--panel2);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:2}
+.secbody{padding:8px 10px}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:10.5px}
+th{font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim2);text-align:right;
+  padding:3px 3px;font-weight:600;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left}
+td{padding:0;border-bottom:1px solid rgba(42,50,56,.6)}
+tr.pt{cursor:pointer}
+tr.pt:hover td{background:#20262B}
+tr.pt.sel td{background:#2C343A}
+tr.pt.sel td:first-child{box-shadow:inset 2px 0 0 var(--sel)}
+td .cell{display:block;width:100%;background:transparent;border:0;padding:3px 3px;text-align:right;
+  font-family:var(--mono);font-size:10.5px;color:var(--text);font-variant-numeric:tabular-nums}
+td .cell:focus{background:#000;outline:1px solid var(--lca)}
+td.nm{padding:3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px}
+.dotb{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.idn{color:var(--dim);font-size:9.5px}
+
+.row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.row:last-child{margin-bottom:0}
+.row label{flex:0 0 auto;min-width:64px}
+input.f,select.f{flex:1;min-width:0;background:var(--ink);border:1px solid var(--rule2);padding:4px 5px;
+  font-family:var(--mono);font-size:10.5px}
+input.f:focus,select.f:focus{outline:0;border-color:var(--lca)}
+button.b{background:var(--panel2);border:1px solid var(--rule2);padding:5px 8px;cursor:pointer;
+  font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}
+button.b:hover{background:var(--rule);border-color:var(--dim)}
+button.b:disabled{opacity:.35;cursor:not-allowed}
+button.b.pri{background:var(--text);color:var(--ink);border-color:var(--text);font-weight:600}
+button.b.warn:hover{border-color:var(--bad);color:var(--bad)}
+.brow{display:flex;gap:5px}
+.brow button{flex:1}
+
+/* ---- viewport ---- */
+#view{position:relative;overflow:hidden;background:
+  radial-gradient(ellipse at 50% 42%,#1A2024 0%,#0C0F11 78%)}
+#cv{display:block;position:absolute;inset:0}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;transform:translate(9px,-50%);font-family:var(--mono);font-size:10px;
+  color:#95A2AA;white-space:nowrap;text-shadow:0 0 4px #000,0 0 4px #000;line-height:1}
+.tag b{color:var(--text);font-weight:500}
+.tag.sel{color:#fff}.tag.sel b{color:#fff}
+.tag.gap{transform:translate(-50%,-190%);color:#0F1214;background:#fff;padding:2px 5px;
+  font-weight:700;font-size:10px;text-shadow:none;display:none;letter-spacing:.02em}
+.tag.gap.clash{background:var(--bad);color:#fff}
+#giz{position:absolute;left:8px;bottom:26px;pointer-events:none;overflow:visible}
+#giz text{font-family:var(--mono);font-size:9px;font-weight:700}
+#hint{position:absolute;left:110px;bottom:8px;font-size:9.5px;color:var(--dim2);letter-spacing:.05em;pointer-events:none}
+#legend{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:3px;align-items:flex-end}
+#legend div{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);cursor:pointer;
+  display:flex;align-items:center;gap:5px;user-select:none}
+#legend div.off{opacity:.32;text-decoration:line-through}
+#legend i{width:14px;height:2px;display:block}
+
+/* ---- tabs ---- */
+#tabs{display:flex;background:var(--panel2);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:3}
+#tabs button{flex:1;background:transparent;border:0;border-bottom:2px solid transparent;padding:8px 2px;
+  cursor:pointer;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+#tabs button.on{color:var(--text);border-bottom-color:var(--lca)}
+.pane{display:none}.pane.on{display:block}
+.kv{display:flex;justify-content:space-between;align-items:baseline;padding:3.5px 0;
+  border-bottom:1px solid rgba(42,50,56,.55)}
+.kv span:first-child{font-size:10px;color:var(--dim)}
+.kv b{font-family:var(--mono);font-weight:500;font-size:11px;font-variant-numeric:tabular-nums}
+.plot{width:100%;height:88px;display:block;margin:2px 0 8px}
+.ptitle{display:flex;justify-content:space-between;margin-top:6px}
+.note{font-size:9.5px;color:var(--dim2);line-height:1.5;margin-top:6px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--rule2)}
+input[type=range]::-moz-range-track{height:2px;background:var(--rule2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:16px;background:var(--text);
+  margin-top:-7px;border-radius:1px}
+input[type=range]::-moz-range-thumb{width:11px;height:16px;background:var(--text);border:0;border-radius:1px}
+
+/* ---- readout ---- */
+#readout{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;
+  background:var(--panel);border-top:1px solid var(--rule);overflow-x:auto}
+.cellr{padding:10px 4px 8px;border-right:1px solid var(--rule);text-align:center;min-width:72px}
+.cellr .lbl{display:block;margin-bottom:3px;font-size:8px}
+.cellr .v{font-family:var(--mono);font-size:19px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.cellr .v u{font-size:9px;color:var(--dim);text-decoration:none;margin-left:2px}
+.cellr .d{font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:3px;height:11px}
+.cellr .d.up{color:var(--damper)}.cellr .d.dn{color:var(--upright)}
+
+@media(max-width:1080px){
+  #app{grid-template-columns:220px 1fr 260px}
+}
+@media(max-width:820px){
+  #app{grid-template-columns:1fr;grid-template-rows:38px 44vh 1fr 74px}
+  #left{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Hardpoint <span>Bench</span></h1>
+    <div class="hgroup" id="views">
+      <button data-v="iso" class="on">Iso</button><button data-v="front">Front</button>
+      <button data-v="side">Side</button><button data-v="top">Top</button>
+    </div>
+    <div class="hgroup" id="togs">
+      <button data-t="labels" class="on">Tags</button><button data-t="mirror">Mirror</button>
+      <button data-t="ground">Ground</button><button data-t="path">Paths</button><button data-t="centres" class="on">Centres</button>
+    </div>
+    <div class="spacer"></div>
+    <div id="status">READY</div>
+  </header>
+
+  <aside id="left">
+    <div class="sec">
+      <div class="sechead"><span class="lbl">Hardpoints — design position</span><span class="lbl num" id="npts"></span></div>
+      <table id="ptable">
+        <thead><tr><th>Point</th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="sec">
+      <div class="sechead"><span class="lbl">Add point</span></div>
+      <div class="secbody">
+        <div class="row"><label class="lbl">Name</label><input class="f" id="np_n" value="New point"></div>
+        <div class="row"><label class="lbl">X Y Z</label>
+          <input class="f" id="np_x" value="0"><input class="f" id="np_y" value="0"><input class="f" id="np_z" value="0"></div>
+        <div class="row"><label class="lbl">Rigid body</label>
+          <select class="f" id="np_b">
+            <option value="chassis">Chassis</option><option value="lca">Lower wishbone</option>
+            <option value="uca">Upper wishbone</option><option value="upright">Upright</option>
+            <option value="rack">Steering rack</option>
+          </select></div>
+        <div class="brow"><button class="b pri" id="np_add">Add point</button>
+          <button class="b" id="np_mid" title="Place at midpoint of the selected points">Midpoint of sel.</button></div>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sechead"><span class="lbl">Links</span><span class="lbl num" id="nlnk"></span></div>
+      <div class="secbody">
+        <div class="brow" style="margin-bottom:7px">
+          <button class="b" id="lk_add">Link 2 selected</button>
+          <button class="b warn" id="lk_del">Delete link</button></div>
+        <select class="f" id="lk_list" size="7" multiple style="width:100%;height:112px"></select>
+      </div>
+    </div>
+  </aside>
+
+  <main id="view">
+    <canvas id="cv"></canvas>
+    <div id="labels"><div id="gaptag" class="tag gap"></div></div>
+    <div id="legend"></div>
+    <svg id="giz" width="92" height="92" viewBox="0 0 92 92"></svg>
+    <div id="hint">Drag orbit · Right-drag or Shift-drag pan · Wheel zoom · Click point or link to select · Shift-click multi-select</div>
+  </main>
+
+  <aside id="right">
+    <div id="tabs">
+      <button data-p="motion" class="on">Motion</button><button data-p="measure">Measure</button>
+      <button data-p="analysis">Analysis</button><button data-p="setup">Setup</button>
+      <button data-p="io">Export</button>
+    </div>
+
+    <div class="pane on" id="p_motion">
+      <div class="secbody">
+        <div class="row"><span class="lbl">Wheel travel</span><span class="spacer"></span>
+          <span class="num" id="bump_v" style="font-size:11px">0.0 mm</span></div>
+        <input type="range" id="bump" min="-80" max="80" step="0.5" value="0">
+        <div class="row" style="margin-top:6px"><span class="lbl">Rack travel</span><span class="spacer"></span>
+          <span class="num" id="steer_v" style="font-size:11px">0.0 mm</span></div>
+        <input type="range" id="steer" min="-40" max="40" step="0.5" value="0">
+        <div class="brow" style="margin-top:8px">
+          <button class="b" id="anim">Animate</button>
+          <button class="b" id="zero">Ride height</button></div>
+      </div>
+      <div class="sec"><div class="sechead"><span class="lbl">Kinematic curves</span>
+        <span class="lbl" id="sweepr"></span></div>
+        <div class="secbody" style="padding-top:4px">
+          <div class="ptitle"><span class="lbl">Camber</span><span class="lbl">deg vs bump</span></div>
+          <canvas class="plot" id="pl_camber"></canvas>
+          <div class="ptitle"><span class="lbl">Toe (+ in)</span><span class="lbl">deg vs bump</span></div>
+          <canvas class="plot" id="pl_toe"></canvas>
+          <div class="ptitle"><span class="lbl">Roll centre height</span><span class="lbl">mm vs bump</span></div>
+          <canvas class="plot" id="pl_rc"></canvas>
+          <div class="ptitle"><span class="lbl">Motion ratio (damper)</span><span class="lbl">— vs bump</span></div>
+          <canvas class="plot" id="pl_mr"></canvas>
+          <div class="ptitle"><span class="lbl">Half-track change</span><span class="lbl">mm vs bump</span></div>
+          <canvas class="plot" id="pl_tr"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="p_measure">
+      <div class="secbody">
+        <div class="note" style="margin:0 0 8px">Click a point or a link in the viewport; Shift-click to add.
+          Two points give a distance and three give an angle. Two links give their closest approach &mdash; the
+          shortest line between them, found anywhere along both members rather than only at the joints.
+          A link plus a point gives the distance to that link. Everything tracks the current wheel position.</div>
+        <div id="gapinfo"></div>
+        <div class="row" id="diarow" style="display:none;margin-top:7px">
+          <label class="lbl" title="Outside diameter of each member, used for surface clearance">Member &#216; A / B</label>
+          <input class="f" id="dia_a" value="0"><input class="f" id="dia_b" value="0">
+        </div>
+        <div id="selinfo"></div>
+        <div class="brow" style="margin-top:8px"><button class="b" id="mclr">Clear selection</button></div>
+      </div>
+      <div class="sec"><div class="sechead"><span class="lbl">Link lengths (live)</span></div>
+        <div class="secbody" id="linklens"></div></div>
+    </div>
+
+    <div class="pane" id="p_analysis">
+      <div class="secbody"><div id="anlz"></div></div>
+      <div class="sec"><div class="sechead"><span class="lbl">Instant centres</span></div>
+        <div class="secbody" id="icinfo"></div></div>
+      <div class="sec"><div class="sechead"><span class="lbl">Load transfer / rates</span></div>
+        <div class="secbody" id="rateinfo"></div></div>
+    </div>
+
+    <div class="pane" id="p_setup">
+      <div class="secbody">
+        <div class="lbl" style="margin-bottom:7px">Roles used by the solver</div>
+        <div id="roles"></div>
+      </div>
+      <div class="sec"><div class="sechead"><span class="lbl">Vehicle parameters</span></div>
+        <div class="secbody" id="params"></div></div>
+    </div>
+
+    <div class="pane" id="p_io">
+      <div class="secbody">
+        <div class="brow" style="margin-bottom:6px"><button class="b" id="ex_json">Model .json</button>
+          <button class="b" id="ex_csv">Points .csv</button></div>
+        <div class="brow" style="margin-bottom:6px"><button class="b" id="ex_sweep">Sweep .csv</button>
+          <button class="b" id="im_btn">Import .json</button></div>
+        <input type="file" id="im_file" accept=".json" style="display:none">
+        <div class="brow"><button class="b warn" id="reset">Reset to original data</button></div>
+        <div class="note">Sweep .csv contains bump, camber, toe, caster, KPI, scrub, trail, roll-centre height,
+          half-track, damper length and motion ratio at every step of the current travel range.</div>
+      </div>
+      <div class="sec"><div class="sechead"><span class="lbl">Coordinate convention</span></div>
+        <div class="secbody"><div class="note" style="margin:0">
+          X positive rearward · Y positive outboard (toward the wheel) · Z positive up.
+          Ground plane sits at Z = 0, so the static loaded radius is the wheel-centre height.
+          This matches the imported table: wheel centre at Y 718, Z 210.</div></div></div>
+    </div>
+  </aside>
+
+  <div id="readout"></div>
+</div>
+
+<script>
+/* =======================================================================
+   1. MATH
+   ======================================================================= */
+const V=(x,y,z)=>({x,y,z});
+const add=(a,b)=>V(a.x+b.x,a.y+b.y,a.z+b.z), sub=(a,b)=>V(a.x-b.x,a.y-b.y,a.z-b.z);
+const mul=(a,s)=>V(a.x*s,a.y*s,a.z*s), dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+const cross=(a,b)=>V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
+const len=a=>Math.sqrt(dot(a,a)), norm=a=>mul(a,1/(len(a)||1)), dist=(a,b)=>len(sub(a,b));
+const DEG=180/Math.PI, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function rotVec(v,u,t){const c=Math.cos(t),s=Math.sin(t);
+  return add(add(mul(v,c),mul(cross(u,v),s)),mul(u,dot(u,v)*(1-c)));}
+function rotAxis(p,a,b,t){return add(a,rotVec(sub(p,a),norm(sub(b,a)),t));}
+function alignRot(a,b,v){const c=dot(a,b),ax=cross(a,b),s=len(ax);
+  if(s<1e-12)return c>0?v:mul(v,-1); return rotVec(v,mul(ax,1/s),Math.atan2(s,c));}
+/* Newton with numeric derivative, bracketed scan as fallback */
+function root(f,x0,lo,hi){
+  let x=clamp(x0,lo,hi);
+  for(let i=0;i<24;i++){
+    const fx=f(x); if(!isFinite(fx))break;
+    if(Math.abs(fx)<1e-9)return x;
+    const h=1e-5, d=(f(x+h)-f(x-h))/(2*h);
+    if(!isFinite(d)||Math.abs(d)<1e-12)break;
+    let nx=clamp(x-fx/d,lo,hi);
+    if(Math.abs(nx-x)<1e-12)return nx;
+    x=nx;
+  }
+  let pa=lo,fa=f(lo);
+  for(let i=1;i<=120;i++){const pb=lo+(hi-lo)*i/120,fb=f(pb);
+    if(isFinite(fa)&&isFinite(fb)&&fa*fb<=0){let a=pa,b=pb;
+      for(let k=0;k<50;k++){const m=(a+b)/2; if(f(a)*f(m)<=0)b=m; else a=m;} return (a+b)/2;}
+    pa=pb;fa=fb;}
+  return null;
+}
+/* closest points between two 3-D segments (Ericson, Real-Time Collision Detection) */
+function segSeg(p1,q1,p2,q2){
+  const d1=sub(q1,p1), d2=sub(q2,p2), r=sub(p1,p2);
+  const a=dot(d1,d1), e=dot(d2,d2), fr=dot(d2,r), EPS=1e-10;
+  let s,t;
+  if(a<=EPS&&e<=EPS){s=t=0;}
+  else if(a<=EPS){s=0;t=clamp(fr/e,0,1);}
+  else{
+    const c=dot(d1,r);
+    if(e<=EPS){t=0;s=clamp(-c/a,0,1);}
+    else{
+      const b=dot(d1,d2), den=a*e-b*b;
+      s=den>EPS?clamp((b*fr-c*e)/den,0,1):0;
+      t=(b*s+fr)/e;
+      if(t<0){t=0;s=clamp(-c/a,0,1);}
+      else if(t>1){t=1;s=clamp((b-c)/a,0,1);}
+    }
+  }
+  const c1=add(p1,mul(d1,s)), c2=add(p2,mul(d2,t));
+  return {c1,c2,s,t,d:dist(c1,c2)};
+}
+/* 2-D line/line intersection in an arbitrary pair of components */
+function inter2(p1,p2,p3,p4,u,v){
+  const d1u=p2[u]-p1[u], d1v=p2[v]-p1[v], d2u=p4[u]-p3[u], d2v=p4[v]-p3[v];
+  const den=d1u*d2v-d1v*d2u; if(Math.abs(den)<1e-9)return null;
+  const t=((p3[u]-p1[u])*d2v-(p3[v]-p1[v])*d2u)/den;
+  return {[u]:p1[u]+d1u*t,[v]:p1[v]+d1v*t};
+}
+
+/* =======================================================================
+   2. MODEL  (original table from the imported drawing)
+   ======================================================================= */
+const ORIGINAL={
+ pts:[
+  {id:1 ,n:'Lower wishbone front pivot',x:-110,y:257,z:69 ,b:'chassis'},
+  {id:2 ,n:'Lower wishbone rear pivot' ,x:90  ,y:257,z:78 ,b:'chassis'},
+  {id:3 ,n:'Lower wishbone outer BJ'   ,x:-10 ,y:673,z:95 ,b:'lca'},
+  {id:5 ,n:'Upper wishbone front pivot',x:-91 ,y:388,z:255,b:'chassis'},
+  {id:6 ,n:'Upper wishbone rear pivot' ,x:109 ,y:388,z:255,b:'chassis'},
+  {id:7 ,n:'Upper wishbone outer BJ'   ,x:9   ,y:646,z:315,b:'uca'},
+  {id:8 ,n:'Damper wishbone end'       ,x:-10 ,y:552,z:115,b:'lca'},
+  {id:9 ,n:'Damper body end'           ,x:-10 ,y:372,z:356,b:'chassis'},
+  {id:11,n:'Outer track rod BJ'        ,x:-90 ,y:650,z:225,b:'upright'},
+  {id:12,n:'Inner track rod BJ'        ,x:20  ,y:178,z:154,b:'rack'},
+  {id:16,n:'Upper spring pivot'        ,x:-10 ,y:372,z:356,b:'chassis'},
+  {id:17,n:'Lower spring pivot'        ,x:-10 ,y:552,z:115,b:'lca'},
+  {id:18,n:'Wheel spindle point'       ,x:0   ,y:658,z:210,b:'upright'},
+  {id:19,n:'Wheel centre point'        ,x:0   ,y:718,z:210,b:'upright'},
+  {id:20,n:'Part 1 C of G'             ,x:745 ,y:0  ,z:270,b:'chassis'},
+  {id:21,n:'Part 2 C of G'             ,x:745 ,y:0  ,z:270,b:'chassis'},
+  {id:22,n:'Part 3 C of G'             ,x:745 ,y:0  ,z:270,b:'chassis'},
+  {id:23,n:'Part 4 C of G'             ,x:745 ,y:0  ,z:270,b:'chassis'}
+ ],
+ links:[
+  {a:1,b:3,k:'lca'},{a:2,b:3,k:'lca'},{a:1,b:2,k:'axis'},
+  {a:5,b:7,k:'uca'},{a:6,b:7,k:'uca'},{a:5,b:6,k:'axis'},
+  {a:3,b:7,k:'upright'},{a:3,b:18,k:'upright'},{a:7,b:18,k:'upright'},
+  {a:11,b:3,k:'upright'},{a:11,b:7,k:'upright'},{a:18,b:19,k:'upright'},
+  {a:11,b:12,k:'steer'},{a:8,b:9,k:'damper'}
+ ],
+ roles:{lcaF:1,lcaR:2,lcaO:3,ucaF:5,ucaR:6,ucaO:7,tieI:12,tieO:11,
+        spindle:18,wheelC:19,dampA:8,dampB:9,sprA:17,sprB:16},
+ params:{tyreR:210,wheelbase:1550,cgH:270,brakeBias:70,springRate:45,
+         corner:80,track:1436,travel:60}
+};
+let PTS,LINKS,ROLES,PARAM;
+function loadModel(m){
+  PTS=m.pts.map(p=>({...p})); LINKS=m.links.map(l=>({...l}));
+  ROLES={...m.roles}; PARAM={...m.params};
+}
+loadModel(ORIGINAL);
+const P=id=>PTS.find(p=>p.id===id);
+const pv=p=>V(p.x,p.y,p.z);
+const BODYCOL={chassis:'#7E8B94',lca:'#E9B23C',uca:'#45B3A3',upright:'#E2664F',rack:'#9C8BD6'};
+const KCOL={lca:'#E9B23C',uca:'#45B3A3',upright:'#E2664F',steer:'#9C8BD6',
+            damper:'#B8CE3F',axis:'#4A555D',user:'#DCE3E7'};
+const KNAME={lca:'Lower wishbone',uca:'Upper wishbone',upright:'Upright',steer:'Steering',
+             damper:'Damper / spring',axis:'Pivot axis',user:'User link'};
+
+/* =======================================================================
+   3. KINEMATIC SOLVER
+   ======================================================================= */
+let warm={phi:0,psi:0,th:0};
+function baseGeom(){
+  const R=ROLES, ok=Object.values(R).every(id=>P(id));
+  if(!ok)return null;
+  const g={};
+  for(const k in R)g[k]=pv(P(R[k]));
+  g.L37=dist(g.lcaO,g.ucaO); g.LTR=dist(g.tieO,g.tieI);
+  if(g.L37<1e-6||g.LTR<1e-6)return null;
+  return g;
+}
+/* returns {pos:{id:V}, theta, phi, psi} or null when the linkage cannot close */
+function solveState(theta,steer){
+  const g=baseGeom(); if(!g)return null;
+  const lcaO=rotAxis(g.lcaO,g.lcaF,g.lcaR,theta);
+  const phi=root(p=>dist(lcaO,rotAxis(g.ucaO,g.ucaF,g.ucaR,p))-g.L37,warm.phi,-1.2,1.2);
+  if(phi===null)return null;
+  const ucaO=rotAxis(g.ucaO,g.ucaF,g.ucaR,phi);
+  const tieI=add(g.tieI,V(0,steer,0));
+  const u0=norm(sub(g.ucaO,g.lcaO)), u=norm(sub(ucaO,lcaO));
+  const place=(p,psi)=>add(lcaO,rotVec(alignRot(u0,u,sub(p,g.lcaO)),u,psi));
+  const psi=root(p=>dist(place(g.tieO,p),tieI)-g.LTR,warm.psi,-1.0,1.0);
+  if(psi===null)return null;
+  warm.phi=phi; warm.psi=psi;
+  const pos={};
+  for(const p of PTS){
+    const v=pv(p);
+    switch(p.b){
+      case 'lca':     pos[p.id]=rotAxis(v,g.lcaF,g.lcaR,theta); break;
+      case 'uca':     pos[p.id]=rotAxis(v,g.ucaF,g.ucaR,phi);   break;
+      case 'upright': pos[p.id]=place(v,psi);                   break;
+      case 'rack':    pos[p.id]=add(v,V(0,steer,0));            break;
+      default:        pos[p.id]=v;
+    }
+  }
+  return {pos,theta,phi,psi,steer};
+}
+/* velocity of every point w.r.t. lower-arm rotation, by central difference */
+function velField(st){
+  const h=1e-4;
+  const a=solveState(st.theta+h,st.steer), b=solveState(st.theta-h,st.steer);
+  if(!a||!b)return null;
+  return id=>mul(sub(a.pos[id],b.pos[id]),1/(2*h));
+}
+function stateAtBump(dz,steer){
+  const g=baseGeom(); if(!g)return null;
+  const z0=g.wheelC.z, wc=ROLES.wheelC;
+  const th=root(t=>{const s=solveState(t,steer); return s?s.pos[wc].z-(z0+dz):NaN;},warm.th,-1.0,1.0);
+  if(th===null)return null;
+  warm.th=th; return solveState(th,steer);
+}
+/* ---- derived quantities ---- */
+function metrics(st){
+  if(!st)return null;
+  const q=st.pos, R=ROLES, m={};
+  const n=norm(sub(q[R.wheelC],q[R.spindle]));           // outboard spin axis
+  m.camber=DEG*Math.asin(clamp(-n.z,-1,1));
+  m.toe=-DEG*Math.atan2(n.x,Math.hypot(n.y,n.z));        // + = toe-in
+  const k=sub(q[R.ucaO],q[R.lcaO]);                      // steering axis
+  m.kpi=DEG*Math.atan2(-k.y,k.z);
+  m.caster=DEG*Math.atan2(k.x,k.z);
+  const Rt=PARAM.tyreR;
+  const dn=norm(sub(V(0,0,-1),mul(n,dot(V(0,0,-1),n))));
+  m.cp=add(q[R.wheelC],mul(dn,Rt));                      // contact patch
+  const t=Math.abs(k.z)>1e-9?-q[R.lcaO].z/k.z:0;
+  m.gnd=add(q[R.lcaO],mul(k,t));                         // steering axis at ground
+  m.scrub=m.cp.y-m.gnd.y;
+  m.trail=m.cp.x-m.gnd.x;
+  m.halfTrack=m.cp.y;
+  m.wheelZ=q[R.wheelC].z;
+  m.damper=dist(q[R.dampA],q[R.dampB]);
+  m.spring=dist(q[R.sprA],q[R.sprB]);
+  /* Instant centres from the true ball-joint velocities: the IC lies on the
+     line through each joint perpendicular to that joint's projected velocity.
+     This stays correct when a pivot axis is parallel to a projection plane,
+     where the usual "project the arm" construction degenerates. */
+  const vf=velField(st);
+  if(vf){
+    const wl=vf(R.lcaO), wu=vf(R.ucaO), L=q[R.lcaO], U=q[R.ucaO];
+    const fvic=inter2(L,add(L,V(0,-wl.z,wl.y)),U,add(U,V(0,-wu.z,wu.y)),'y','z');
+    m.fvic=fvic;
+    if(fvic){
+      const dy=fvic.y-m.cp.y;
+      m.fvsa=Math.abs(dy);
+      if(Math.abs(dy)>1e-6) m.rcH=m.cp.z+(fvic.z-m.cp.z)*((0-m.cp.y)/dy);
+    }
+    const svic=inter2(L,add(L,V(-wl.z,0,wl.x)),U,add(U,V(-wu.z,0,wu.x)),'x','z');
+    m.svic=svic;
+    if(svic){
+      const dx=svic.x-m.cp.x;
+      m.svsa=Math.abs(dx);
+      if(Math.abs(dx)>1e-6){
+        const tanA=(svic.z-m.cp.z)/dx;   /* +X is rearward, so a rearward, raised IC gives anti-dive */
+        m.antiDive=tanA*(PARAM.wheelbase/PARAM.cgH)*(PARAM.brakeBias/100)*100;
+      }
+    }
+  }
+  return m;
+}
+function motionRatio(dz,steer){
+  const h=1.5;
+  const a=stateAtBump(dz+h,steer), b=stateAtBump(dz-h,steer);
+  if(!a||!b)return null;
+  const ma=metrics(a), mb=metrics(b);
+  return {damper:(mb.damper-ma.damper)/(2*h),spring:(mb.spring-ma.spring)/(2*h)};
+}
+
+/* =======================================================================
+   4. THREE.JS SCENE
+   ======================================================================= */
+const view=document.getElementById('view'), cv=document.getElementById('cv');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(38,1,5,40000);
+scene.add(new THREE.AmbientLight(0xffffff,.85));
+const dl=new THREE.DirectionalLight(0xffffff,.55); dl.position.set(1,2,1.5); scene.add(dl);
+/* data (X rear, Y outboard, Z up) -> three (x, up, -y) */
+const T3=p=>new THREE.Vector3(p.x,p.z,-p.y);
+const world=new THREE.Group(); scene.add(world);
+const mirror=new THREE.Group(); mirror.scale.set(1,1,-1); mirror.visible=false; scene.add(mirror);
+
+/* ground + grid */
+const grid=new THREE.GridHelper(4000,40,0x2A3238,0x1C2227);
+grid.position.set(0,0,-400); grid.visible=false; scene.add(grid);
+/* centreline of the car (Y=0 plane trace) */
+(()=>{const g=new THREE.BufferGeometry().setFromPoints(
+  [new THREE.Vector3(-1400,0,0),new THREE.Vector3(1400,0,0)]);
+  scene.add(new THREE.Line(g,new THREE.LineBasicMaterial({color:0x3A444C})));})();
+
+const SPH=new THREE.SphereGeometry(11,16,12);
+const spheres={}, tags={}, linkLines=[], mirrorLines=[];
+const tagBox=document.getElementById('labels');
+
+function mkLine(col,w,opa){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
+  const m=new THREE.LineBasicMaterial({color:col,transparent:true,opacity:opa===undefined?1:opa});
+  return new THREE.Line(g,m);
+}
+function setLine(l,a,b){
+  const p=l.geometry.attributes.position, A=T3(a),B=T3(b);
+  p.array[0]=A.x;p.array[1]=A.y;p.array[2]=A.z;
+  p.array[3]=B.x;p.array[4]=B.y;p.array[5]=B.z;
+  p.needsUpdate=true; l.geometry.computeBoundingSphere();
+}
+/* wheel rim, contact patch, steering axis, IC markers */
+const RIMN=48;
+function mkLoop(n,col,opa){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3*(n+1)),3));
+  return new THREE.LineLoop(g,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:opa}));
+}
+const rim=mkLoop(RIMN,0xDCE3E7,.5), rimIn=mkLoop(RIMN,0xDCE3E7,.22);
+world.add(rim,rimIn);
+const kingLine=mkLine(0xE2664F,1,.55), icLine=mkLine(0x45B3A3,1,.45),
+      rcLine=mkLine(0x45B3A3,1,.28), cpCross=mkLoop(4,0xDCE3E7,.7);
+world.add(kingLine,icLine,rcLine,cpCross);
+const icDot=new THREE.Mesh(new THREE.SphereGeometry(9,10,8),
+  new THREE.MeshBasicMaterial({color:0x45B3A3}));
+const rcDot=new THREE.Mesh(new THREE.SphereGeometry(11,10,8),
+  new THREE.MeshBasicMaterial({color:0xFFFFFF}));
+world.add(icDot,rcDot);
+/* closest-approach indicator between two selected links */
+const gapLine=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',
+  new THREE.BufferAttribute(new Float32Array(6),3)),
+  new THREE.LineDashedMaterial({color:0xFFFFFF,dashSize:9,gapSize:6,transparent:true,opacity:.95}));
+const gapEndGeo=new THREE.SphereGeometry(6,10,8);
+const gapEndMat=new THREE.MeshBasicMaterial({color:0xFFFFFF});
+const gapA=new THREE.Mesh(gapEndGeo,gapEndMat), gapB=new THREE.Mesh(gapEndGeo,gapEndMat);
+gapLine.visible=gapA.visible=gapB.visible=false;
+world.add(gapLine,gapA,gapB);
+/* wheel-centre path trace */
+const PATHN=61;
+const pathGeo=new THREE.BufferGeometry();
+pathGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3*PATHN),3));
+const pathLine=new THREE.Line(pathGeo,new THREE.LineBasicMaterial({color:0xE2664F,transparent:true,opacity:.5}));
+pathLine.visible=false; world.add(pathLine);
+
+function rebuildScene(){
+  for(const id in spheres){world.remove(spheres[id]);}
+  for(const id in tags){tags[id].remove();}
+  linkLines.forEach(l=>world.remove(l)); mirrorLines.forEach(l=>mirror.remove(l));
+  Object.keys(spheres).forEach(k=>delete spheres[k]);
+  Object.keys(tags).forEach(k=>delete tags[k]);
+  linkLines.length=0; mirrorLines.length=0;
+  for(const p of PTS){
+    const m=new THREE.Mesh(SPH,new THREE.MeshLambertMaterial({color:BODYCOL[p.b]||'#888'}));
+    m.userData.id=p.id; world.add(m); spheres[p.id]=m;
+    const t=document.createElement('div'); t.className='tag';
+    tagBox.appendChild(t); tags[p.id]=t;
+  }
+  for(const l of LINKS){
+    const c=KCOL[l.k]||KCOL.user;
+    const ln=mkLine(c,1,l.k==='axis'?.55:.95); world.add(ln); linkLines.push(ln);
+    const mn=new THREE.Line(ln.geometry,new THREE.LineBasicMaterial(
+      {color:c,transparent:true,opacity:.16})); mirror.add(mn); mirrorLines.push(mn);
+  }
+  const rm=new THREE.LineLoop(rim.geometry,new THREE.LineBasicMaterial(
+    {color:0xDCE3E7,transparent:true,opacity:.16})); mirror.add(rm); mirrorLines.push(rm);
+  buildLegend();
+}
+
+/* ---- camera control ---- */
+const ctl={target:new THREE.Vector3(-10,200,-460),r:1560,th:-0.62,ph:1.16};
+function applyCam(){
+  const s=Math.sin(ctl.ph);
+  camera.position.set(
+    ctl.target.x+ctl.r*s*Math.sin(ctl.th),
+    ctl.target.y+ctl.r*Math.cos(ctl.ph),
+    ctl.target.z+ctl.r*s*Math.cos(ctl.th));
+  camera.lookAt(ctl.target);
+}
+const VIEWS={
+  iso:{th:-0.62,ph:1.16,r:1560,tz:-460},front:{th:-Math.PI/2,ph:Math.PI/2,r:1250,tz:-460},
+  side:{th:0,ph:Math.PI/2,r:1250,tz:-460},top:{th:-Math.PI/2,ph:0.001,r:1500,tz:-460}
+};
+function setView(v){const V0=VIEWS[v];
+  ctl.th=V0.th; ctl.ph=V0.ph; ctl.r=V0.r; ctl.target.set(-10,200,V0.tz); applyCam();}
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  drag={x:e.clientX,y:e.clientY,pan:e.button!==0||e.shiftKey,moved:0};
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+  drag.moved+=Math.abs(dx)+Math.abs(dy); drag.x=e.clientX; drag.y=e.clientY;
+  if(drag.pan){
+    const k=ctl.r*0.0011;
+    const right=new THREE.Vector3(), up=new THREE.Vector3();
+    camera.matrixWorld.extractBasis(right,up,new THREE.Vector3());
+    ctl.target.addScaledVector(right,-dx*k).addScaledVector(up,dy*k);
+  }else{
+    ctl.th-=dx*0.006; ctl.ph=clamp(ctl.ph-dy*0.006,0.02,Math.PI-0.02);
+  }
+  applyCam();
+});
+cv.addEventListener('pointerup',e=>{
+  if(drag&&drag.moved<4&&!drag.pan)pick(e);
+  drag=null;
+});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();
+  ctl.r=clamp(ctl.r*(1+Math.sign(e.deltaY)*0.11),260,14000); applyCam();},{passive:false});
+
+const ray=new THREE.Raycaster();
+let SEL=[], SELL=[];
+function pick(e){
+  const r=cv.getBoundingClientRect();
+  const m=new THREE.Vector2(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);
+  ray.setFromCamera(m,camera);
+  /* points win over links: they are the smaller target */
+  const hit=ray.intersectObjects(Object.values(spheres))[0];
+  if(hit){
+    const id=hit.object.userData.id;
+    if(e.shiftKey){ SEL.includes(id)?SEL=SEL.filter(s=>s!==id):SEL.push(id); }
+    else {SEL=[id]; SELL=[];}
+    if(SEL.length>3)SEL=SEL.slice(-3);
+    syncSel(); return;
+  }
+  ray.params.Line.threshold=ctl.r*0.008;
+  const lh=ray.intersectObjects(linkLines.filter(l=>l.visible))[0];
+  if(lh){
+    const i=linkLines.indexOf(lh.object);
+    if(e.shiftKey){ SELL.includes(i)?SELL=SELL.filter(x=>x!==i):SELL.push(i); }
+    else {SELL=[i]; SEL=[];}
+    if(SELL.length>2)SELL=SELL.slice(-2);
+    syncSel(); return;
+  }
+  if(!e.shiftKey){SEL=[];SELL=[];syncSel();}
+}
+
+/* =======================================================================
+   5. RENDER LOOP / UPDATE
+   ======================================================================= */
+let CUR=null, CURM=null, SWEEP=null, GAP=null, GAPSWEEP=null, DIA=[0,0];
+const TOG={labels:true,mirror:false,ground:false,path:false,centres:true};
+
+function updateScene(){
+  const st=CUR; if(!st)return;
+  const q=st.pos;
+  for(const p of PTS){
+    const s=spheres[p.id]; if(!s)continue;
+    const v=T3(q[p.id]); s.position.copy(v);
+    const sel=SEL.includes(p.id);
+    s.material.color.set(sel?'#FFFFFF':(BODYCOL[p.b]||'#888'));
+    s.scale.setScalar(sel?1.55:1);
+  }
+  LINKS.forEach((l,i)=>{
+    if(!q[l.a]||!q[l.b]){linkLines[i].visible=false;return;}
+    linkLines[i].visible=!legendOff.has(l.k);
+    const sl=SELL.includes(i);
+    linkLines[i].material.color.set(sl?'#FFFFFF':(KCOL[l.k]||KCOL.user));
+    linkLines[i].material.opacity=sl?1:(l.k==='axis'?.55:.95);
+    setLine(linkLines[i],q[l.a],q[l.b]);
+    mirrorLines[i].visible=linkLines[i].visible&&TOG.mirror;
+  });
+  GAP=gapNow();
+  if(GAP){
+    setLine(gapLine,GAP.c1,GAP.c2); gapLine.computeLineDistances();
+    gapA.position.copy(T3(GAP.c1)); gapB.position.copy(T3(GAP.c2));
+    gapLine.visible=gapA.visible=gapB.visible=true;
+  }else gapLine.visible=gapA.visible=gapB.visible=false;
+  const m=CURM;
+  if(m){
+    /* wheel rim in the wheel plane */
+    const n=norm(sub(q[ROLES.wheelC],q[ROLES.spindle]));
+    let e1=cross(n,V(0,0,1)); if(len(e1)<1e-6)e1=cross(n,V(1,0,0));
+    e1=norm(e1); const e2=norm(cross(n,e1));
+    const R=PARAM.tyreR, W=90;
+    const pa=rim.geometry.attributes.position, pb=rimIn.geometry.attributes.position;
+    for(let i=0;i<=RIMN;i++){
+      const a=i/RIMN*Math.PI*2;
+      const o=add(mul(e1,R*Math.cos(a)),mul(e2,R*Math.sin(a)));
+      const A=T3(add(add(q[ROLES.wheelC],o),mul(n,W/2)));
+      const B=T3(add(add(q[ROLES.wheelC],o),mul(n,-W/2)));
+      pa.array[i*3]=A.x;pa.array[i*3+1]=A.y;pa.array[i*3+2]=A.z;
+      pb.array[i*3]=B.x;pb.array[i*3+1]=B.y;pb.array[i*3+2]=B.z;
+    }
+    pa.needsUpdate=pb.needsUpdate=true;
+    rim.geometry.computeBoundingSphere(); rimIn.geometry.computeBoundingSphere();
+    /* steering axis to ground, contact patch cross */
+    setLine(kingLine,q[ROLES.ucaO],m.gnd);
+    const cpa=cpCross.geometry.attributes.position, s=45;
+    const cpts=[add(m.cp,V(s,0,0)),add(m.cp,V(0,s,0)),add(m.cp,V(-s,0,0)),add(m.cp,V(0,-s,0))];
+    cpts.forEach((c,i)=>{const t=T3(c);cpa.array[i*3]=t.x;cpa.array[i*3+1]=t.y;cpa.array[i*3+2]=t.z;});
+    cpa.needsUpdate=true; cpCross.geometry.computeBoundingSphere();
+    kingLine.visible=cpCross.visible=TOG.centres;
+    /* instant centre + roll centre in the wheel-centre transverse plane */
+    const X=m.cp.x;
+    if(TOG.centres&&m.fvic&&isFinite(m.fvic.y)&&Math.abs(m.fvic.y)<9000){
+      icDot.visible=icLine.visible=true;
+      icDot.position.copy(T3(V(X,m.fvic.y,m.fvic.z)));
+      setLine(icLine,V(X,m.fvic.y,m.fvic.z),m.cp);
+      if(m.rcH!==undefined){
+        rcDot.visible=rcLine.visible=true;
+        rcDot.position.copy(T3(V(X,0,m.rcH)));
+        setLine(rcLine,V(X,m.fvic.y,m.fvic.z),V(X,0,m.rcH));
+      }else rcDot.visible=rcLine.visible=false;
+    }else{icDot.visible=icLine.visible=rcDot.visible=rcLine.visible=false;}
+  }
+  mirror.visible=TOG.mirror;
+  grid.visible=TOG.ground;
+}
+function updatePath(){
+  pathLine.visible=TOG.path; if(!TOG.path)return;
+  const a=pathGeo.attributes.position, T=PARAM.travel;
+  for(let i=0;i<PATHN;i++){
+    const dz=-T+2*T*i/(PATHN-1);
+    const st=stateAtBump(dz,+ui.steer.value);
+    const v=st?T3(st.pos[ROLES.wheelC]):new THREE.Vector3();
+    a.array[i*3]=v.x;a.array[i*3+1]=v.y;a.array[i*3+2]=v.z;
+  }
+  a.needsUpdate=true; pathGeo.computeBoundingSphere();
+}
+function updateTags(){
+  const r=cv.getBoundingClientRect();
+  const gt=document.getElementById('gaptag');
+  if(GAP){
+    const mid=T3(mul(add(GAP.c1,GAP.c2),0.5)).project(camera);
+    if(mid.z<1){
+      gt.style.display='block';
+      gt.style.left=((mid.x*.5+.5)*r.width)+'px';
+      gt.style.top=((-mid.y*.5+.5)*r.height)+'px';
+      const clr=GAP.d-(DIA[0]+DIA[1])/2;
+      gt.textContent=(DIA[0]||DIA[1]?clr:GAP.d).toFixed(1)+' mm';
+      gt.className='tag gap'+(clr<=0?' clash':'');
+    }else gt.style.display='none';
+  }else gt.style.display='none';
+  for(const p of PTS){
+    const t=tags[p.id], s=spheres[p.id]; if(!t||!s)continue;
+    if(!TOG.labels){t.style.display='none';continue;}
+    const v=s.position.clone().project(camera);
+    if(v.z>1){t.style.display='none';continue;}
+    t.style.display='block';
+    t.style.left=((v.x*.5+.5)*r.width)+'px';
+    t.style.top=((-v.y*.5+.5)*r.height)+'px';
+    const sel=SEL.includes(p.id);
+    t.className='tag'+(sel?' sel':'');
+    t.innerHTML=sel?('<b>'+p.id+'</b> '+p.n):('<b>'+p.id+'</b>');
+  }
+}
+function resize(){
+  const w=view.clientWidth,h=view.clientHeight;
+  renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
+}
+addEventListener('resize',()=>{resize();sizePlots();drawPlots();});
+
+/* corner axis triad, drawn as SVG so the axes can be labelled */
+const GIZ=[['X',new THREE.Vector3(1,0,0),'#E2664F'],
+           ['Y',new THREE.Vector3(0,0,-1),'#E9B23C'],
+           ['Z',new THREE.Vector3(0,1,0),'#45B3A3']];
+const gizEl=document.getElementById('giz');
+const _q=new THREE.Quaternion(), _v=new THREE.Vector3();
+function drawGiz(){
+  camera.getWorldQuaternion(_q); _q.invert();
+  const C=46, R=27;
+  const items=GIZ.map(([n,d,c])=>{
+    _v.copy(d).applyQuaternion(_q);
+    return {n,c,x:C+_v.x*R,y:C-_v.y*R,z:_v.z};
+  }).sort((a,b)=>a.z-b.z);
+  gizEl.innerHTML=items.map(i=>{
+    const o=i.z<-0.1?0.42:1;
+    return '<line x1="'+C+'" y1="'+C+'" x2="'+i.x.toFixed(1)+'" y2="'+i.y.toFixed(1)+
+      '" stroke="'+i.c+'" stroke-width="1.4" opacity="'+o+'"/>'+
+      '<circle cx="'+i.x.toFixed(1)+'" cy="'+i.y.toFixed(1)+'" r="6.5" fill="'+i.c+'" opacity="'+o+'"/>'+
+      '<text x="'+i.x.toFixed(1)+'" y="'+(i.y+3.2).toFixed(1)+'" text-anchor="middle" fill="#0F1214">'+i.n+'</text>';
+  }).join('');
+}
+function render(){
+  renderer.render(scene,camera);
+  updateTags(); drawGiz();
+  requestAnimationFrame(render);
+}
+
+/* shortest distance between the current selection, live at this wheel position.
+   Two links give segment-to-segment; one link plus one point gives point-to-segment. */
+function gapNow(){
+  if(!CUR)return null;
+  const q=CUR.pos;
+  const seg=i=>{const l=LINKS[i]; return (l&&q[l.a]&&q[l.b])?[q[l.a],q[l.b],l]:null;};
+  let A,B,kind;
+  if(SELL.length===2){A=seg(SELL[0]); B=seg(SELL[1]); kind='LL';}
+  else if(SELL.length===1&&SEL.length===1&&q[SEL[0]]){
+    A=seg(SELL[0]); B=[q[SEL[0]],q[SEL[0]],null]; kind='LP';}
+  else return null;
+  if(!A||!B)return null;
+  const r=segSeg(A[0],A[1],B[0],B[1]);
+  r.kind=kind; r.A=A[2]; r.B=B[2];
+  if(kind==='LL')r.shared=[A[2].a,A[2].b].filter(x=>x===B[2].a||x===B[2].b);
+  return r;
+}
+/* minimum of that distance across the whole travel range */
+function computeGapSweep(){
+  GAPSWEEP=null;
+  if(SELL.length===0)return;
+  const probe=(pos)=>{
+    const seg=i=>{const l=LINKS[i]; return (l&&pos[l.a]&&pos[l.b])?[pos[l.a],pos[l.b]]:null;};
+    let A,B;
+    if(SELL.length===2){A=seg(SELL[0]);B=seg(SELL[1]);}
+    else if(SELL.length===1&&SEL.length===1&&pos[SEL[0]]){A=seg(SELL[0]);B=[pos[SEL[0]],pos[SEL[0]]];}
+    else return null;
+    return (A&&B)?segSeg(A[0],A[1],B[0],B[1]).d:null;
+  };
+  const T=PARAM.travel,N=61,steer=+ui.steer.value;
+  let best=null,worst=null;
+  for(let i=0;i<N;i++){
+    const dz=-T+2*T*i/(N-1);
+    const st=stateAtBump(dz,steer); if(!st)continue;
+    const d=probe(st.pos); if(d===null)return;
+    if(!best||d<best.d)best={d,dz};
+    if(!worst||d>worst.d)worst={d,dz};
+  }
+  GAPSWEEP=best?{min:best,max:worst}:null;
+}
+/* =======================================================================
+   6. UI
+   ======================================================================= */
+const ui={bump:document.getElementById('bump'),steer:document.getElementById('steer')};
+const $=id=>document.getElementById(id);
+const f=(v,d)=>v===undefined||v===null||!isFinite(v)?'—':v.toFixed(d===undefined?2:d);
+let legendOff=new Set();
+
+function buildLegend(){
+  const L=$('legend'); L.innerHTML='';
+  const kinds=[...new Set(LINKS.map(l=>l.k))];
+  for(const k of kinds){
+    const d=document.createElement('div');
+    d.innerHTML='<span>'+(KNAME[k]||k)+'</span>';
+    const i=document.createElement('i'); i.style.background=KCOL[k]||KCOL.user;
+    d.appendChild(i);
+    if(legendOff.has(k))d.classList.add('off');
+    d.onclick=()=>{legendOff.has(k)?legendOff.delete(k):legendOff.add(k);
+      d.classList.toggle('off'); updateScene();};
+    L.appendChild(d);
+  }
+}
+/* ---- point table ---- */
+function buildTable(){
+  const tb=$('ptable').querySelector('tbody'); tb.innerHTML='';
+  for(const p of PTS){
+    const tr=document.createElement('tr'); tr.className='pt'+(SEL.includes(p.id)?' sel':'');
+    tr.dataset.id=p.id;
+    const roleOf=Object.keys(ROLES).filter(r=>ROLES[r]===p.id);
+    tr.innerHTML='<td class="nm" title="'+p.n+(roleOf.length?'  ['+roleOf.join(', ')+']':'')+'">'+
+      '<i class="dotb" style="background:'+(BODYCOL[p.b]||'#888')+'"></i>'+
+      '<span class="idn">'+p.id+'</span> '+p.n.replace(/wishbone/i,'wb')+'</td>'+
+      ['x','y','z'].map(a=>'<td><input class="cell" data-a="'+a+'" value="'+p[a]+'"></td>').join('');
+    tr.onclick=e=>{ if(e.target.classList.contains('cell'))return;
+      if(e.shiftKey){SEL.includes(p.id)?SEL=SEL.filter(s=>s!==p.id):SEL.push(p.id);
+        if(SEL.length>3)SEL=SEL.slice(-3);}
+      else SEL=[p.id];
+      syncSel(); };
+    tr.querySelectorAll('.cell').forEach(inp=>{
+      inp.onchange=()=>{const v=parseFloat(inp.value);
+        if(isFinite(v)){p[inp.dataset.a]=v; geometryChanged();}
+        else inp.value=p[inp.dataset.a];};
+      inp.onkeydown=e=>{if(e.key==='Enter')inp.blur();
+        if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();
+          const s=e.shiftKey?10:1;
+          inp.value=(parseFloat(inp.value)+(e.key==='ArrowUp'?s:-s)).toFixed(1);
+          inp.onchange();}};
+    });
+    tb.appendChild(tr);
+  }
+  $('npts').textContent=PTS.length;
+  buildLinkList();
+}
+function buildLinkList(){
+  const s=$('lk_list'); s.innerHTML='';
+  LINKS.forEach((l,i)=>{
+    const o=document.createElement('option'); o.value=i;
+    o.textContent=String(i+1).padStart(2,'0')+'  '+l.a+' → '+l.b+'   '+(KNAME[l.k]||l.k);
+    s.appendChild(o);
+  });
+  $('nlnk').textContent=LINKS.length;
+}
+function syncSel(){
+  document.querySelectorAll('tr.pt').forEach(tr=>
+    tr.classList.toggle('sel',SEL.includes(+tr.dataset.id)));
+  const ls=$('lk_list');
+  if(ls)[...ls.options].forEach(o=>o.selected=SELL.includes(+o.value));
+  computeGapSweep(); updateScene(); measurePane();
+}
+/* ---- roles / params ---- */
+const ROLELAB={lcaF:'LCA front pivot',lcaR:'LCA rear pivot',lcaO:'LCA outer BJ',
+  ucaF:'UCA front pivot',ucaR:'UCA rear pivot',ucaO:'UCA outer BJ',
+  tieI:'Track rod inner',tieO:'Track rod outer',spindle:'Spindle point',
+  wheelC:'Wheel centre',dampA:'Damper — moving',dampB:'Damper — fixed',
+  sprA:'Spring — moving',sprB:'Spring — fixed'};
+function buildRoles(){
+  const box=$('roles'); box.innerHTML='';
+  for(const r in ROLELAB){
+    const d=document.createElement('div'); d.className='row';
+    d.innerHTML='<label class="lbl">'+ROLELAB[r]+'</label>';
+    const s=document.createElement('select'); s.className='f';
+    for(const p of PTS){const o=document.createElement('option');
+      o.value=p.id; o.textContent=p.id+' · '+p.n; if(ROLES[r]===p.id)o.selected=true; s.appendChild(o);}
+    s.onchange=()=>{ROLES[r]=+s.value; geometryChanged();};
+    d.appendChild(s); box.appendChild(d);
+  }
+}
+const PARAMLAB={tyreR:'Loaded radius mm',wheelbase:'Wheelbase mm',cgH:'CG height mm',
+  brakeBias:'Front brake %',springRate:'Spring rate N/mm',corner:'Corner mass kg',
+  track:'Track width mm',travel:'Travel range ± mm'};
+function buildParams(){
+  const box=$('params'); box.innerHTML='';
+  for(const k in PARAMLAB){
+    const d=document.createElement('div'); d.className='row';
+    d.innerHTML='<label class="lbl">'+PARAMLAB[k]+'</label>';
+    const i=document.createElement('input'); i.className='f'; i.value=PARAM[k];
+    i.onchange=()=>{const v=parseFloat(i.value); if(isFinite(v)){PARAM[k]=v;
+      if(k==='travel'){ui.bump.min=-v;ui.bump.max=v;}
+      geometryChanged();} else i.value=PARAM[k];};
+    d.appendChild(i); box.appendChild(d);
+  }
+}
+/* ---- measure ---- */
+const linkName=i=>{const l=LINKS[i]; return l?l.a+'\u2013'+l.b+'  '+(KNAME[l.k]||l.k):'?';};
+function gapPane(){
+  const box=$('gapinfo'), row=(a,b,c)=>'<div class="kv"><span>'+a+'</span><b'+
+    (c?' style="color:'+c+'"':'')+'>'+b+'</b></div>';
+  $('diarow').style.display=GAP?'flex':'none';
+  if(!GAP){box.innerHTML='';return;}
+  const two=GAP.kind==='LL';
+  let h='<div class="lbl" style="margin:2px 0 3px">'+(two?'Closest approach':'Point to link')+'</div>';
+  h+=row('Link A',linkName(SELL[0]));
+  h+=two?row('Link B',linkName(SELL[1])):row('Point',SEL[0]+' \u00b7 '+P(SEL[0]).n);
+  if(two&&GAP.shared&&GAP.shared.length){
+    h+='<div class="note" style="margin:5px 0 0">These links meet at point '+GAP.shared.join(', ')+
+       ', so the distance is zero by construction.</div>';
+    box.innerHTML=h; return;
+  }
+  const dsum=(DIA[0]+DIA[1])/2, clr=GAP.d-dsum;
+  h+=row('Centreline distance',f(GAP.d,3)+' mm');
+  if(dsum>0)h+=row('Surface clearance',f(clr,3)+' mm',clr<=0?'var(--bad)':'var(--damper)');
+  /* where along each member the contact sits. The solver searches the whole
+     span continuously, so this is usually somewhere in the middle. */
+  const q=CUR.pos, EPS=1e-6;
+  const span=(li,u)=>{const l=LINKS[li], L=dist(q[l.a],q[l.b]);
+    return {a:l.a,b:l.b,L,u,fromA:u*L,fromB:(1-u)*L,
+            end:u<EPS?l.a:(u>1-EPS?l.b:null)};};
+  const A=span(SELL[0],GAP.s), B=two?span(SELL[1],GAP.t):null;
+  const desc=e=>e?('at end point '+e):'mid-span';
+  h+=row('Contact',two?
+    (!A.end&&!B.end?'mid-span on both':
+     (!A.end?'mid-span on A, '+desc(B.end)+' on B':
+      (!B.end?desc(A.end)+' on A, mid-span on B':desc(A.end)+' / '+desc(B.end))))
+    :desc(A.end)+' on the link',
+    (!A.end&&(!two||!B.end))?'var(--damper)':'');
+  const along=(x)=>f(x.fromA,1)+' mm from '+x.a+' &nbsp;·&nbsp; '+f(x.fromB,1)+' mm from '+x.b;
+  h+=row('Point on A',along(A));
+  if(two)h+=row('Point on B',along(B));
+  h+=row('A: '+f(A.u*100,1)+'% of '+f(A.L,1)+' mm',
+    f(GAP.c1.x,1)+'  '+f(GAP.c1.y,1)+'  '+f(GAP.c1.z,1));
+  if(two)h+=row('B: '+f(B.u*100,1)+'% of '+f(B.L,1)+' mm',
+    f(GAP.c2.x,1)+'  '+f(GAP.c2.y,1)+'  '+f(GAP.c2.z,1));
+  if(GAPSWEEP){
+    h+='<div class="lbl" style="margin:9px 0 3px">Across \u00b1'+PARAM.travel+' mm of travel</div>';
+    const mn=GAPSWEEP.min.d-dsum, mx=GAPSWEEP.max.d-dsum;
+    if(mx-mn<0.005){
+      h+=row('Unchanged at',f(mn,3)+' mm',mn<=0?'var(--bad)':'');
+      h+='<div class="note" style="margin:5px 0 0">Both closest points ride on the same rigid body, '+
+         'so this gap cannot change with wheel travel.</div>';
+    }else{
+      h+='<div class="kv" data-goto="'+GAPSWEEP.min.dz.toFixed(2)+'" style="cursor:pointer" '+
+        'title="Move the wheel to this position"><span>Tightest &#8599;</span><b style="color:'+
+        (mn<=0?'var(--bad)':(mn<10?'var(--lca)':'var(--text)'))+'">'+f(mn,3)+' mm  @ '+
+        (GAPSWEEP.min.dz>0?'+':'')+f(GAPSWEEP.min.dz,1)+' mm bump</b></div>';
+      h+=row('Widest',f(mx,3)+' mm  @ '+(GAPSWEEP.max.dz>0?'+':'')+f(GAPSWEEP.max.dz,1)+' mm bump');
+      h+=row('Change',f(mx-mn,3)+' mm');
+    }
+    if(mn<=0)h+='<div class="note" style="margin:5px 0 0;color:var(--bad)">'+
+      'These members intersect somewhere in the travel range.</div>';
+  }
+  box.innerHTML=h;
+}
+function measurePane(){
+  gapPane();
+  const box=$('selinfo'); const q=CUR?CUR.pos:null;
+  if(!q||SEL.length===0){box.innerHTML=SELL.length?'':
+    '<div class="note" style="margin:0">Nothing selected.</div>';return;}
+  let h='';
+  const row=(a,b)=>'<div class="kv"><span>'+a+'</span><b>'+b+'</b></div>';
+  for(const id of SEL){const p=P(id),v=q[id];
+    h+='<div class="lbl" style="margin:8px 0 3px">'+id+' · '+p.n+'</div>';
+    h+=row('Design X Y Z',f(p.x,1)+'  '+f(p.y,1)+'  '+f(p.z,1));
+    h+=row('Current X Y Z',f(v.x,1)+'  '+f(v.y,1)+'  '+f(v.z,1));
+    const d=sub(v,pv(p));
+    if(len(d)>1e-6)h+=row('Displacement',f(len(d),2)+' mm');
+  }
+  if(SEL.length>=2){
+    const A=q[SEL[0]],B=q[SEL[1]],d=sub(B,A);
+    h+='<div class="lbl" style="margin:10px 0 3px">'+SEL[0]+' → '+SEL[1]+'</div>';
+    h+=row('Distance',f(len(d),3)+' mm');
+    h+=row('ΔX ΔY ΔZ',f(d.x,2)+'  '+f(d.y,2)+'  '+f(d.z,2));
+    h+=row('Design length',f(dist(pv(P(SEL[0])),pv(P(SEL[1]))),3)+' mm');
+    h+=row('From vertical',f(DEG*Math.acos(clamp(Math.abs(d.z)/len(d),-1,1)),3)+'°');
+    h+=row('From ground plane',f(DEG*Math.asin(clamp(Math.abs(d.z)/len(d),-1,1)),3)+'°');
+    h+=row('In front view (YZ)',f(DEG*Math.atan2(d.z,d.y),3)+'°');
+    h+=row('In side view (XZ)',f(DEG*Math.atan2(d.z,d.x),3)+'°');
+    h+=row('In top view (XY)',f(DEG*Math.atan2(d.y,d.x),3)+'°');
+  }
+  if(SEL.length===3){
+    const A=q[SEL[0]],B=q[SEL[1]],C=q[SEL[2]];
+    const u=norm(sub(A,B)),w=norm(sub(C,B));
+    h+='<div class="lbl" style="margin:10px 0 3px">Angle at '+SEL[1]+'</div>';
+    h+=row('Included angle',f(DEG*Math.acos(clamp(dot(u,w),-1,1)),3)+'°');
+    h+=row('Triangle area',f(len(cross(sub(A,B),sub(C,B)))/2/100,2)+' cm²');
+  }
+  box.innerHTML=h;
+  const ll=$('linklens'); let s='';
+  if(q)LINKS.forEach(l=>{ if(!q[l.a]||!q[l.b])return;
+    const cur=dist(q[l.a],q[l.b]), des=dist(pv(P(l.a)),pv(P(l.b)));
+    const dd=cur-des;
+    s+='<div class="kv"><span style="color:'+(KCOL[l.k]||KCOL.user)+'">'+l.a+'–'+l.b+'</span><b>'+
+      f(cur,2)+(Math.abs(dd)>0.005?' <u style="color:var(--dim)">'+(dd>0?'+':'')+f(dd,2)+'</u>':'')+
+      '</b></div>'; });
+  ll.innerHTML=s;
+}
+/* ---- analysis ---- */
+function analysisPane(){
+  const m=CURM; const row=(a,b,u)=>'<div class="kv"><span>'+a+'</span><b>'+b+
+    (u?' <u style="color:var(--dim);font-size:9px">'+u+'</u>':'')+'</b></div>';
+  if(!m){$('anlz').innerHTML='<div class="note">No solution at this position.</div>';return;}
+  let h='';
+  h+=row('Camber',f(m.camber,3),'deg');
+  h+=row('Toe (+ in)',f(m.toe,3),'deg');
+  h+=row('Caster',f(m.caster,3),'deg');
+  h+=row('Kingpin inclination',f(m.kpi,3),'deg');
+  h+=row('Scrub radius',f(m.scrub,2),'mm');
+  h+=row('Mechanical trail',f(m.trail,2),'mm');
+  h+=row('Half track',f(m.halfTrack,2),'mm');
+  h+=row('Wheel centre height',f(m.wheelZ,2),'mm');
+  h+=row('Damper length',f(m.damper,2),'mm');
+  h+=row('Spring length',f(m.spring,2),'mm');
+  $('anlz').innerHTML=h;
+  let g='';
+  if(m.fvic)g+=row('Front-view IC (y, z)',f(m.fvic.y,1)+', '+f(m.fvic.z,1),'mm');
+  g+=row('FV swing arm length',f(m.fvsa,1),'mm');
+  g+=row('Roll centre height',f(m.rcH,2),'mm');
+  if(m.svic)g+=row('Side-view IC (x, z)',f(m.svic.x,1)+', '+f(m.svic.z,1),'mm');
+  g+=row('SV swing arm length',f(m.svsa,1),'mm');
+  g+=row('Anti-dive',f(m.antiDive,1),'%');
+  $('icinfo').innerHTML=g;
+  const mr=motionRatio(+ui.bump.value,+ui.steer.value);
+  let r='';
+  if(mr){
+    r+=row('Damper motion ratio',f(mr.damper,4),'mm/mm');
+    r+=row('Spring motion ratio',f(mr.spring,4),'mm/mm');
+    const wr=PARAM.springRate*mr.spring*mr.spring;
+    r+=row('Wheel rate',f(wr,2),'N/mm');
+    const fn=Math.sqrt(wr*1000/PARAM.corner)/(2*Math.PI);
+    r+=row('Sprung ride frequency',f(fn,2),'Hz');
+  }
+  if(m.rcH!==undefined){
+    const rl=PARAM.cgH-m.rcH;
+    r+=row('CG to roll centre',f(rl,1),'mm');
+  }
+  $('rateinfo').innerHTML=r;
+}
+/* ---- readout strip ---- */
+const RO=[['Camber','camber',3,'°'],['Toe','toe',3,'°'],['Caster','caster',2,'°'],
+  ['KPI','kpi',2,'°'],['Scrub','scrub',1,'mm'],['Trail','trail',1,'mm'],
+  ['RC height','rcH',1,'mm'],['Half track','halfTrack',1,'mm'],
+  ['Damper','damper',1,'mm'],['Motion ratio','_mr',3,'']];
+function buildReadout(){
+  const b=$('readout'); b.innerHTML='';
+  for(const [lab,,,u] of RO){
+    const d=document.createElement('div'); d.className='cellr';
+    d.innerHTML='<span class="lbl">'+lab+'</span><div class="v">—<u>'+u+'</u></div><div class="d"></div>';
+    b.appendChild(d);
+  }
+}
+let STATIC=null;
+function updateReadout(){
+  const m=CURM, cells=$('readout').children;
+  const mr=motionRatio(+ui.bump.value,+ui.steer.value);
+  RO.forEach(([lab,key,dp,u],i)=>{
+    const v=key==='_mr'?(mr?mr.damper:undefined):(m?m[key]:undefined);
+    const s0=key==='_mr'?(STATIC&&STATIC.mr?STATIC.mr.damper:undefined):(STATIC?STATIC.m[key]:undefined);
+    const el=cells[i];
+    el.querySelector('.v').innerHTML=f(v,dp)+'<u>'+u+'</u>';
+    const dEl=el.querySelector('.d');
+    if(v!==undefined&&s0!==undefined&&isFinite(v)&&isFinite(s0)){
+      const d=v-s0;
+      dEl.textContent=(Math.abs(d)<5e-4?'—':(d>0?'+':'')+d.toFixed(dp));
+      dEl.className='d '+(Math.abs(d)<5e-4?'':(d>0?'up':'dn'));
+    }else{dEl.textContent='';dEl.className='d';}
+  });
+}
+/* ---- plots ---- */
+const PLOTS=[['pl_camber','camber','#E9B23C',3],['pl_toe','toe','#9C8BD6',3],
+  ['pl_rc','rcH','#45B3A3',1],['pl_mr','mr','#B8CE3F',3],['pl_tr','dtrack','#E2664F',2]];
+function sizePlots(){
+  for(const [id] of PLOTS){const c=$(id); const r=c.getBoundingClientRect();
+    c.width=Math.max(80,r.width*devicePixelRatio); c.height=88*devicePixelRatio;}
+}
+function computeSweep(){
+  const T=PARAM.travel, N=41, steer=+ui.steer.value, out=[];
+  for(let i=0;i<N;i++){
+    const dz=-T+2*T*i/(N-1);
+    const st=stateAtBump(dz,steer); if(!st){out.push({dz});continue;}
+    const m=metrics(st), mr=motionRatio(dz,steer);
+    out.push({dz,camber:m.camber,toe:m.toe,rcH:m.rcH,scrub:m.scrub,trail:m.trail,
+      caster:m.caster,kpi:m.kpi,halfTrack:m.halfTrack,damper:m.damper,
+      mr:mr?mr.damper:undefined, dtrack:m.halfTrack-(STATIC?STATIC.m.halfTrack:m.halfTrack)});
+  }
+  SWEEP=out;
+  $('sweepr').textContent='±'+PARAM.travel+' mm';
+}
+function drawPlots(){
+  if(!SWEEP)return;
+  for(const [id,key,col,dp] of PLOTS){
+    const c=$(id), g=c.getContext('2d'), W=c.width, H=c.height, D=devicePixelRatio;
+    g.clearRect(0,0,W,H);
+    const pts=SWEEP.filter(s=>s[key]!==undefined&&isFinite(s[key]));
+    g.fillStyle='#111517'; g.fillRect(0,0,W,H);
+    if(pts.length<2){g.fillStyle='#5A656C';g.font=(10*D)+'px monospace';
+      g.fillText('no solution',8*D,H/2);continue;}
+    let lo=Math.min(...pts.map(p=>p[key])), hi=Math.max(...pts.map(p=>p[key]));
+    if(hi-lo<1e-6){hi+=.5;lo-=.5;}
+    const pad=(hi-lo)*0.14; lo-=pad; hi+=pad;
+    const T=PARAM.travel;
+    const X=v=>((v+T)/(2*T))*(W-34*D)+30*D, Y=v=>H-8*D-((v-lo)/(hi-lo))*(H-16*D);
+    /* grid */
+    g.strokeStyle='#232A2F'; g.lineWidth=1*D;
+    g.beginPath(); g.moveTo(X(0),4*D); g.lineTo(X(0),H-4*D); g.stroke();
+    if(lo<0&&hi>0){g.beginPath();g.moveTo(30*D,Y(0));g.lineTo(W-4*D,Y(0));g.stroke();}
+    /* static-position reference */
+    const z0=pts.find(p=>Math.abs(p.dz)<1e-6);
+    if(z0){g.strokeStyle='#3A444C'; g.setLineDash([2*D,3*D]);
+      g.beginPath(); g.moveTo(30*D,Y(z0[key])); g.lineTo(W-4*D,Y(z0[key])); g.stroke();
+      g.setLineDash([]);}
+    /* curve */
+    g.strokeStyle=col; g.lineWidth=1.6*D; g.beginPath();
+    pts.forEach((p,i)=>{const x=X(p.dz),y=Y(p[key]); i?g.lineTo(x,y):g.moveTo(x,y);});
+    g.stroke();
+    /* current position dot */
+    const cv0=+ui.bump.value, m=CURM;
+    let cur=key==='mr'?(motionRatio(cv0,+ui.steer.value)||{}).damper:
+            key==='dtrack'?(m?m.halfTrack-(STATIC?STATIC.m.halfTrack:m.halfTrack):undefined):(m?m[key]:undefined);
+    if(cur!==undefined&&isFinite(cur)){
+      g.fillStyle='#fff'; g.beginPath(); g.arc(X(cv0),Y(cur),3*D,0,7); g.fill();
+    }
+    /* axis labels */
+    g.fillStyle='#5A656C'; g.font=(8.5*D)+'px ui-monospace,monospace';
+    g.fillText(hi.toFixed(dp),2*D,10*D);
+    g.fillText(lo.toFixed(dp),2*D,H-3*D);
+  }
+}
+/* =======================================================================
+   7. DRIVING THE MODEL
+   ======================================================================= */
+function recompute(){
+  const dz=+ui.bump.value, steer=+ui.steer.value;
+  CUR=stateAtBump(dz,steer);
+  CURM=metrics(CUR);
+  const st=$('status');
+  if(!CUR){st.textContent='LINKAGE WILL NOT CLOSE AT THIS POSITION'; st.className='err';}
+  else{st.textContent='SOLVED  θ '+(CUR.theta*DEG).toFixed(2)+'°   φ '+(CUR.phi*DEG).toFixed(2)+
+    '°   ψ '+(CUR.psi*DEG).toFixed(2)+'°'; st.className='';}
+  $('bump_v').textContent=dz.toFixed(1)+' mm';
+  $('steer_v').textContent=steer.toFixed(1)+' mm';
+  updateScene(); updateReadout(); measurePane(); analysisPane(); drawPlots();
+}
+function geometryChanged(){
+  warm={phi:0,psi:0,th:0};
+  SELL=SELL.filter(i=>LINKS[i]);
+  const s0=stateAtBump(0,0);
+  STATIC=s0?{m:metrics(s0),mr:motionRatio(0,0)}:null;
+  rebuildScene(); buildTable(); computeGapSweep(); computeSweep(); updatePath(); recompute();
+}
+/* ---- events ---- */
+ui.bump.oninput=recompute; ui.steer.oninput=()=>{computeGapSweep();computeSweep();updatePath();recompute();};
+$('zero').onclick=()=>{ui.bump.value=0;ui.steer.value=0;computeSweep();updatePath();recompute();};
+let animT=null;
+$('anim').onclick=e=>{
+  if(animT){clearInterval(animT);animT=null;e.target.textContent='Animate';e.target.classList.remove('pri');return;}
+  e.target.textContent='Stop'; e.target.classList.add('pri');
+  let t=0; animT=setInterval(()=>{t+=0.06;
+    ui.bump.value=(PARAM.travel*Math.sin(t)).toFixed(1); recompute();},33);
+};
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#views button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); setView(b.dataset.v);});
+document.querySelectorAll('#togs button').forEach(b=>b.onclick=()=>{
+  const t=b.dataset.t; TOG[t]=!TOG[t]; b.classList.toggle('on',TOG[t]);
+  if(t==='path')updatePath(); updateScene();});
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('on'));
+  b.classList.add('on'); $('p_'+b.dataset.p).classList.add('on');
+  if(b.dataset.p==='motion'){sizePlots();drawPlots();}});
+$('mclr').onclick=()=>{SEL=[];SELL=[];syncSel();};
+$('gapinfo').addEventListener('click',e=>{
+  const g=e.target.closest('[data-goto]'); if(!g)return;
+  ui.bump.value=g.dataset.goto; recompute();
+});
+$('lk_list').onchange=()=>{
+  SELL=[...$('lk_list').selectedOptions].map(o=>+o.value).slice(-2);
+  syncSel();
+};
+$('dia_a').onchange=$('dia_b').onchange=()=>{
+  DIA=[parseFloat($('dia_a').value)||0,parseFloat($('dia_b').value)||0];
+  measurePane(); updateScene();
+};
+$('np_add').onclick=()=>{
+  const id=Math.max(0,...PTS.map(p=>p.id))+1;
+  const g=k=>{const v=parseFloat($('np_'+k).value); return isFinite(v)?v:0;};
+  PTS.push({id,n:$('np_n').value||('Point '+id),x:g('x'),y:g('y'),z:g('z'),b:$('np_b').value});
+  SEL=[id]; geometryChanged(); buildRoles();
+  $('left').scrollTop=0;
+};
+$('np_mid').onclick=()=>{
+  if(SEL.length<2){alert('Select two or three points first.');return;}
+  const ps=SEL.map(i=>pv(P(i)));
+  const c=mul(ps.reduce(add),1/ps.length);
+  $('np_x').value=c.x.toFixed(2); $('np_y').value=c.y.toFixed(2); $('np_z').value=c.z.toFixed(2);
+  $('np_n').value='Mid '+SEL.join('-');
+};
+$('lk_add').onclick=()=>{
+  if(SEL.length!==2){alert('Select exactly two points to link.');return;}
+  LINKS.push({a:SEL[0],b:SEL[1],k:'user'}); SELL=[]; geometryChanged();
+};
+$('lk_del').onclick=()=>{
+  const idx=[...$('lk_list').selectedOptions].map(o=>+o.value).sort((a,b)=>b-a);
+  if(!idx.length)return;
+  idx.forEach(i=>LINKS.splice(i,1)); SELL=[]; geometryChanged();
+};
+/* delete selected points with the keyboard */
+addEventListener('keydown',e=>{
+  if(document.activeElement&&document.activeElement.tagName==='INPUT')return;
+  if((e.key==='Delete'||e.key==='Backspace')&&SEL.length){
+    const used=SEL.filter(id=>Object.values(ROLES).includes(id));
+    if(used.length){alert('Point '+used.join(', ')+' is assigned to a solver role. Reassign it in Setup first.');return;}
+    PTS=PTS.filter(p=>!SEL.includes(p.id));
+    LINKS=LINKS.filter(l=>!SEL.includes(l.a)&&!SEL.includes(l.b));
+    SEL=[]; SELL=[]; geometryChanged(); buildRoles();
+  }
+});
+/* ---- import / export ---- */
+function saveAs(name,text,type){
+  const b=new Blob([text],{type:type||'text/plain'}), u=URL.createObjectURL(b);
+  const a=document.createElement('a'); a.href=u; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+$('ex_json').onclick=()=>saveAs('suspension_model.json',
+  JSON.stringify({pts:PTS,links:LINKS,roles:ROLES,params:PARAM},null,2),'application/json');
+$('ex_csv').onclick=()=>{
+  let s='id,name,body,X_mm,Y_mm,Z_mm\n';
+  for(const p of PTS)s+=[p.id,'"'+p.n+'"',p.b,p.x,p.y,p.z].join(',')+'\n';
+  saveAs('hardpoints.csv',s,'text/csv');
+};
+$('ex_sweep').onclick=()=>{
+  computeSweep();
+  let s='bump_mm,camber_deg,toe_deg,caster_deg,kpi_deg,scrub_mm,trail_mm,rc_height_mm,half_track_mm,damper_mm,motion_ratio\n';
+  for(const r of SWEEP)s+=[r.dz,r.camber,r.toe,r.caster,r.kpi,r.scrub,r.trail,r.rcH,r.halfTrack,r.damper,r.mr]
+    .map(v=>v===undefined||!isFinite(v)?'':(+v).toFixed(5)).join(',')+'\n';
+  saveAs('kinematic_sweep.csv',s,'text/csv');
+};
+$('im_btn').onclick=()=>$('im_file').click();
+$('im_file').onchange=e=>{
+  const file=e.target.files[0]; if(!file)return;
+  const r=new FileReader();
+  r.onload=()=>{ try{
+      const m=JSON.parse(r.result);
+      if(!m.pts||!m.roles)throw 0;
+      loadModel({pts:m.pts,links:m.links||[],roles:m.roles,params:m.params||ORIGINAL.params});
+      SEL=[]; legendOff.clear(); buildRoles(); buildParams(); geometryChanged();
+    }catch(err){alert('That file is not a Hardpoint Bench model.');} };
+  r.readAsText(file); e.target.value='';
+};
+$('reset').onclick=()=>{loadModel(ORIGINAL);SEL=[];SELL=[];legendOff.clear();
+  buildRoles();buildParams();geometryChanged();};
+
+/* =======================================================================
+   8. BOOT
+   ======================================================================= */
+ui.bump.min=-PARAM.travel; ui.bump.max=PARAM.travel;
+buildReadout(); buildRoles(); buildParams(); resize(); setView('iso');
+geometryChanged(); sizePlots();
+requestAnimationFrame(()=>{sizePlots();drawPlots();});
+render();
+</script>
+</body>
+</html>
